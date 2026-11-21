@@ -68,7 +68,7 @@ camera.lookAt(0, CONFIG.player.height, 0);
 scene.add(new THREE.AmbientLight(0xffffff, 1.8));
 
 // Starfield skybox
-createStarfield(scene);
+const updateSky = createStarfield(scene, camera, renderer);
 
 // ============================================================
 //  Raycaster for tooltips
@@ -129,6 +129,8 @@ async function init() {
   // Build museum
   const result = buildMuseum(repos, languages, CONFIG, scene);
   roomMeta = result.roomMeta;
+  camera.far = Math.max(100, (repos.length + 2) * CONFIG.museum.hallLength + 60);
+  camera.updateProjectionMatrix();
 
   // Collect portal meshes for raycasting
   portalMeshes = roomMeta.map(rm => rm.doorMesh).filter(Boolean);
@@ -291,6 +293,7 @@ function loop() {
 
   const delta   = clock.getDelta();
   const elapsed = clock.getElapsedTime();
+  updateSky(elapsed);
 
   // Controls movement + collision (substep to prevent wall tunnelling at high speed)
   if (controls) {
