@@ -4,6 +4,10 @@ import {
   makeWallMaterial, makePortalMaterial, makeArtifactMaterial,
   makeMarbleFloorMaterial, makeMarbleCeilingMaterial,
 } from './materials.js';
+import {
+  createBatch, offsetBatch, buildHallDecor, buildDoor, buildRoomDecor, addFrame, DOOR_W, DOOR_H,
+  windowedWall, windowSpec, SKYLIGHT_W,
+} from './decor.js';
 
 const ARTIFACT_GEOS = [
   () => new THREE.OctahedronGeometry(0.45),
@@ -13,18 +17,13 @@ const ARTIFACT_GEOS = [
   () => new THREE.TetrahedronGeometry(0.5),
 ];
 
-const README_W  = 512;
-const README_H  = 740;
-const FILETREE_W = 400;
+const README_H  = 900;
 const FILETREE_H = 680;
-const LANGPANEL_W = 400;
 const LANGPANEL_H = 680;
-const COMMIT_W = 400;
 const COMMIT_H = 680;
 
-// Inner-wall doorway dimensions (shared between build + portal)
-const INNER_DOOR_W = 2.6;
-const INNER_DOOR_H = 3.2;
+const INNER_DOOR_W = DOOR_W;
+const INNER_DOOR_H = DOOR_H;
 
 // ─────────────────────────────────────────────────────────────
 //  Main build function
@@ -69,16 +68,15 @@ export function buildMuseum(repos, languages, config, scene) {
   }
 
   // ── End-cap wall ──────────────────────────────────────────
-  const endWall = new THREE.Mesh(
-    new THREE.BoxGeometry(hallWidth * 2 + 0.4, wallH, 0.2),
-    makeWallMaterial('#e8e2d8')
-  );
-  endWall.position.set(0, wallH / 2, -(hallLen + 0.1));
-  endWall.userData.isWall = true;
-  group.add(endWall);
+  windowedWall(group, makeWallMaterial('#e8e2d8'), {
+    width: hallWidth * 2 + 0.4, wallH, z: -(hallLen + 0.1), xs: [], ...windowSpec(wallH),
+  });
 
   // ── Hallway side walls (white, with room-opening gaps) ────
   buildHallwaySideWalls(group, repos, hallWidth, hallLength, rd, wallH, hallLen);
+
+  const decor = createBatch();
+  buildHallDecor(group, decor, { repos, hallWidth, hallLength, wallH, hallLen });
 
   // ── Per-repo rooms ─────────────────────────────────────────
   const roomMeta = [];
@@ -122,13 +120,22 @@ export function buildMuseum(repos, languages, config, scene) {
     roomFloor.position.set(0, -0.1, 0);
     roomGroup.add(roomFloor);
 
-    // Room ceiling (marble)
-    const roomCeiling = new THREE.Mesh(
-      new THREE.BoxGeometry(rw, 0.2, rd),
-      makeMarbleCeilingMaterial(Math.ceil(rw / 1.5), Math.ceil(rd / 1.5))
-    );
-    roomCeiling.position.set(0, rh, 0);
-    roomGroup.add(roomCeiling);
+    // Room ceiling (marble) with skylight opening
+    const podiumZ = -rd / 2 + rd * 0.45;
+    const hole = SKYLIGHT_W / 2;
+    const ceilPiece = (x0, x1, z0, z1) => {
+      const w = x1 - x0, d = z1 - z0;
+      const m = new THREE.Mesh(
+        new THREE.BoxGeometry(w, 0.2, d),
+        makeMarbleCeilingMaterial(Math.max(1, Math.ceil(w / 1.5)), Math.max(1, Math.ceil(d / 1.5)))
+      );
+      m.position.set((x0 + x1) / 2, rh, (z0 + z1) / 2);
+      roomGroup.add(m);
+    };
+    ceilPiece(-rw / 2, rw / 2, -rd / 2, podiumZ - hole);
+    ceilPiece(-rw / 2, rw / 2, podiumZ + hole, rd / 2);
+    ceilPiece(-rw / 2, -hole, podiumZ - hole, podiumZ + hole);
+    ceilPiece(hole, rw / 2, podiumZ - hole, podiumZ + hole);
 
     // ── Portal plane at inner wall doorway (tooltip detection) ──
     const portalMat  = makePortalMaterial(langColor);
@@ -148,26 +155,30 @@ export function buildMuseum(repos, languages, config, scene) {
     const infoMat    = new THREE.MeshBasicMaterial({ map: infoTex, side: THREE.FrontSide });
     const infoPanelW = Math.min(rw - 1, 3.5);
     const infoPanel  = new THREE.Mesh(new THREE.PlaneGeometry(infoPanelW, 2.5), infoMat);
-    const infoX      = -side * (rw / 2 - 0.15);
-    infoPanel.position.set(infoX, rh / 2, -rd * 0.6);
+    const infoX      = -side * (rw / 2 + 0.15);
+    infoPanel.position.set(infoX, 2.6, -rd);
     infoPanel.rotation.y = side > 0 ? -Math.PI / 2 : Math.PI / 2;
     roomGroup.add(infoPanel);
+    addFrame(infoPanel);
 
     // ── Languages panel: front wall ──
     const langData = languages[repo.name] || {};
-    createLangPanel(roomGroup, langData, rw, rh, rd, langColor);
+    addFrame(createLangPanel(roomGroup, langData, rw, rh, rd, langColor));
 
     // ── File tree panel: back wall (first thing you see) ──
     const { mesh: ftMesh, canvas: ftCanvas, texture: ftTex } =
       createFileTreePanel(roomGroup, rw, rh, rd, langColor);
+    addFrame(ftMesh);
 
     // ── README panels: outer side wall (lazy loaded) ──
     const { meshes: readmeMeshes, canvases: readmeCanvases, textures: readmeTextures } =
       createReadmePanels(roomGroup, rw, rh, rd, side);
+    readmeMeshes.forEach(addFrame);
 
     // ── Commit timeline panel: inner side wall (forward half) ──
     const { mesh: commitMesh, canvas: commitCanvas, texture: commitTex } =
       createCommitPanel(roomGroup, rw, rh, rd, side, langColor);
+    addFrame(commitMesh);
 
     // ── Neon blade sign: juts from inner wall into hallway ──
     createNeonSign(roomGroup, repo.name, lang, langColor, rw, rh, rd, side, hallWidth);
@@ -175,7 +186,8 @@ export function buildMuseum(repos, languages, config, scene) {
     // ── Podium + floating artifact ──
     const podiumH = 1.0;
     const podiumR = 0.5;
-    const podiumZ = -rd / 2 + rd * 0.45;
+    buildRoomDecor(offsetBatch(decor, roomCenterX, slotZ), { rw, rh, rd, side, langColor, podiumZ });
+    buildDoor(decor, side * hallWidth, slotZ, langColor);
     const podiumGeo = new THREE.CylinderGeometry(podiumR, podiumR * 1.15, podiumH, 24);
     const podiumMat = new THREE.MeshStandardMaterial({
       color: 0x2a2a2a,
@@ -230,6 +242,7 @@ export function buildMuseum(repos, languages, config, scene) {
     });
   });
 
+  decor.build(group);
   scene.add(group);
   return { museumGroup: group, roomMeta };
 }
@@ -303,7 +316,7 @@ function buildInnerSideWall(roomGroup, wallMat, rw, rh, rd, side) {
 //  Neon blade sign — juts from inner wall into hallway
 // ─────────────────────────────────────────────────────────────
 function createNeonSign(roomGroup, repoName, lang, langColor, rw, rh, rd, side, hallWidth) {
-  const signW = 2.0, signH = 0.58;
+  const signW = 2.6, signH = 0.75;
   const canvas = makeNeonSignCanvas(repoName, langColor);
   const tex    = new THREE.CanvasTexture(canvas);
   const mat    = new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide });
@@ -311,7 +324,7 @@ function createNeonSign(roomGroup, repoName, lang, langColor, rw, rh, rd, side, 
 
   const localX = -side * (signW / 2 + rw / 2);
   const localY = rh * 0.70;
-  const localZ = rd / 2 + 0.08;
+  const localZ = rd / 2 + 0.45;
 
   mesh.position.set(localX, localY, localZ);
   roomGroup.add(mesh);
@@ -331,15 +344,18 @@ function makeNeonSignCanvas(name, langColor) {
   ctx.strokeStyle = langColor; ctx.lineWidth = 2;
   ctx.strokeRect(4, 4, W - 8, H - 8);
 
-  const display = name.length > 20 ? name.slice(0, 19) + '…' : name;
+  const display = name.length > 18 ? name.slice(0, 17) + '…' : name;
   ctx.shadowBlur = 22; ctx.shadowColor = langColor;
   ctx.fillStyle = '#ffffff';
-  ctx.font = 'bold 52px -apple-system, BlinkMacSystemFont, sans-serif';
+  let fs = 96;
+  ctx.font = `bold ${fs}px -apple-system, BlinkMacSystemFont, sans-serif`;
+  while (fs > 40 && ctx.measureText(display).width > W - 40) {
+    fs -= 4;
+    ctx.font = `bold ${fs}px -apple-system, BlinkMacSystemFont, sans-serif`;
+  }
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillText(display, W / 2, H / 2 - 4);
+  ctx.fillText(display, W / 2, H / 2);
 
-  ctx.shadowBlur = 8; ctx.font = '18px monospace'; ctx.fillStyle = langColor;
-  ctx.fillText(name.length > 20 ? name : '', W / 2, H / 2 + 32);
 
   return canvas;
 }
@@ -352,7 +368,7 @@ function createFileTreePanel(roomGroup, rw, rh, rd, langColor) {
   const panelH = Math.min(rh * 0.6, 3.2);
 
   const canvas = document.createElement('canvas');
-  canvas.width  = FILETREE_W;
+  canvas.width  = Math.round(FILETREE_H * panelW / panelH);
   canvas.height = FILETREE_H;
   drawPlaceholderCanvas(canvas, 'Loading files…');
 
@@ -380,29 +396,29 @@ export function renderFileTree(treeEntries, room) {
 function drawFileTree(canvas, entries, langColor) {
   const ctx = canvas.getContext('2d');
   const W = canvas.width, H = canvas.height;
-  const PX = 14;
+  const PX = 22;
 
   ctx.fillStyle = '#0d1117'; ctx.fillRect(0, 0, W, H);
   ctx.strokeStyle = '#21262d'; ctx.lineWidth = 2;
   ctx.strokeRect(1, 1, W - 2, H - 2);
 
-  ctx.font = 'bold 15px monospace'; ctx.fillStyle = langColor;
-  ctx.fillText('/ file tree', PX, 26);
-  ctx.fillStyle = '#21262d'; ctx.fillRect(PX, 34, W - PX * 2, 1);
+  ctx.font = 'bold 30px monospace'; ctx.fillStyle = langColor;
+  ctx.fillText('/ file tree', PX, 36);
+  ctx.fillStyle = '#21262d'; ctx.fillRect(PX, 48, W - PX * 2, 1);
 
   const sorted = [...entries].sort((a, b) => {
     if (a.type !== b.type) return a.type === 'tree' ? -1 : 1;
     return a.path.localeCompare(b.path);
   });
 
-  let y = 52;
-  ctx.font = '12px monospace';
+  let y = 84;
+  ctx.font = '22px monospace';
   for (const entry of sorted) {
-    if (y > H - 12) break;
+    if (y > H - 14) break;
     const isDir = entry.type === 'tree';
     ctx.fillStyle = isDir ? '#58a6ff' : '#c9d1d9';
-    ctx.fillText((isDir ? '▸ ' : '  ') + (entry.path + (isDir ? '/' : '')).slice(0, 42), PX, y);
-    y += 18;
+    ctx.fillText((isDir ? '▸ ' : '  ') + (entry.path + (isDir ? '/' : '')).slice(0, Math.floor((W - PX * 2) / 13)), PX, y);
+    y += 31;
   }
 }
 
@@ -414,7 +430,7 @@ function createLangPanel(roomGroup, langData, rw, rh, rd, langColor) {
   const panelH = Math.min(rh * 0.6, 3.2);
 
   const canvas = document.createElement('canvas');
-  canvas.width  = LANGPANEL_W;
+  canvas.width  = Math.round(LANGPANEL_H * panelW / panelH);
   canvas.height = LANGPANEL_H;
   drawLangPanel(canvas, langData, langColor);
 
@@ -426,26 +442,27 @@ function createLangPanel(roomGroup, langData, rw, rh, rd, langColor) {
   const gap = 0.2;
   mesh.position.set(-(panelW / 2 + gap / 2), panelH / 2 + 0.8, -rd / 2 + 0.15);
   roomGroup.add(mesh);
+  return mesh;
 }
 
 function drawLangPanel(canvas, langData, langColor) {
   const ctx = canvas.getContext('2d');
   const W = canvas.width, H = canvas.height;
-  const PX = 14;
+  const PX = 22;
 
   ctx.fillStyle = '#0d1117'; ctx.fillRect(0, 0, W, H);
   ctx.strokeStyle = '#21262d'; ctx.lineWidth = 2;
   ctx.strokeRect(1, 1, W - 2, H - 2);
 
   // Title
-  ctx.font = 'bold 15px monospace'; ctx.fillStyle = langColor;
-  ctx.fillText('Languages', PX, 26);
-  ctx.fillStyle = '#21262d'; ctx.fillRect(PX, 34, W - PX * 2, 1);
+  ctx.font = 'bold 30px monospace'; ctx.fillStyle = langColor;
+  ctx.fillText('Languages', PX, 36);
+  ctx.fillStyle = '#21262d'; ctx.fillRect(PX, 48, W - PX * 2, 1);
 
   const entries = Object.entries(langData);
   if (!entries.length) {
-    ctx.font = '13px monospace'; ctx.fillStyle = '#484f58';
-    ctx.fillText('No language data', PX, 60);
+    ctx.font = '24px monospace'; ctx.fillStyle = '#484f58';
+    ctx.fillText('No language data', PX, 90);
     return;
   }
 
@@ -453,7 +470,7 @@ function drawLangPanel(canvas, langData, langColor) {
   const sorted = entries.sort((a, b) => b[1] - a[1]);
 
   // Stacked bar at top
-  const barY = 44, barH = 10;
+  const barY = 62, barH = 16;
   let bx = PX;
   const barW = W - PX * 2;
   for (const [lang, bytes] of sorted) {
@@ -464,41 +481,41 @@ function drawLangPanel(canvas, langData, langColor) {
   }
 
   // Language entries
-  let y = barY + barH + 20;
-  const entryBarW = W - PX * 2 - 160;
+  let y = barY + barH + 38;
+  const entryBarW = W - PX * 2 - 290;
 
   for (const [lang, bytes] of sorted) {
-    if (y > H - 16) break;
+    if (y > H - 20) break;
     const pct = (bytes / total) * 100;
     const color = getLangColor(lang);
 
     // Colored dot
     ctx.beginPath();
-    ctx.arc(PX + 6, y - 4, 5, 0, Math.PI * 2);
+    ctx.arc(PX + 8, y - 7, 8, 0, Math.PI * 2);
     ctx.fillStyle = color;
     ctx.fill();
 
     // Language name
-    ctx.font = '13px -apple-system, BlinkMacSystemFont, sans-serif';
+    ctx.font = 'bold 24px -apple-system, BlinkMacSystemFont, sans-serif';
     ctx.fillStyle = '#e6edf3';
-    const displayName = lang.length > 18 ? lang.slice(0, 17) + '…' : lang;
-    ctx.fillText(displayName, PX + 18, y);
+    const displayName = lang.length > 9 ? lang.slice(0, 8) + '…' : lang;
+    ctx.fillText(displayName, PX + 26, y);
 
     // Percentage bar
-    const barStartX = PX + 150;
+    const barStartX = PX + 160;
     const pctBarW = (pct / 100) * entryBarW;
     ctx.fillStyle = '#21262d';
-    ctx.fillRect(barStartX, y - 9, entryBarW, 12);
+    ctx.fillRect(barStartX, y - 16, entryBarW, 18);
     ctx.fillStyle = color;
-    ctx.fillRect(barStartX, y - 9, pctBarW, 12);
+    ctx.fillRect(barStartX, y - 16, pctBarW, 18);
 
     // Percentage text
-    ctx.fillStyle = '#8b949e'; ctx.font = '12px monospace';
+    ctx.fillStyle = '#8b949e'; ctx.font = '22px monospace';
     ctx.textAlign = 'right';
     ctx.fillText(pct.toFixed(1) + '%', W - PX, y);
     ctx.textAlign = 'left';
 
-    y += 24;
+    y += 42;
   }
 }
 
@@ -518,7 +535,7 @@ function createReadmePanels(roomGroup, rw, rh, rd, side) {
 
   for (let p = 0; p < 3; p++) {
     const canvas = document.createElement('canvas');
-    canvas.width = README_W; canvas.height = README_H;
+    canvas.width = Math.round(README_H * panelW / panelH); canvas.height = README_H;
     drawPlaceholderCanvas(canvas, '');
 
     const tex  = new THREE.CanvasTexture(canvas);
@@ -543,7 +560,7 @@ export async function renderReadmeToRoom(markdownText, room) {
   const baseUrl = `https://raw.githubusercontent.com/${room.repoFullName}/HEAD`;
   const styled    = parseMarkdown(markdownText.slice(0, 9000), baseUrl);
   const imageMap  = await loadAllImages(styled);
-  const pages     = paginateStyledLines(styled, 670, imageMap);
+  const pages     = paginateStyledLines(styled, README_H - 70, imageMap, readmePanelCanvases[0].width);
   const numPanels = Math.min(pages.length, 3);
 
   for (let p = 0; p < 3; p++) {
@@ -678,26 +695,50 @@ async function loadAllImages(styledLines) {
   return imageMap;
 }
 
-function paginateStyledLines(styledLines, budget = 670, imageMap = null) {
-  const COST  = { h1: 42, h2: 34, h3: 24, p: 21, li: 21, code: 18, 'code-end': 6, hr: 14, empty: 10 };
-  const CHARS = { h1: 36, h2: 46, h3: 62, p: 60, li: 58, code: 76 };
+function countWrapLines(ctx, text, maxW) {
+  if (!text) return 0;
+  let line = '', count = 0;
+  for (const word of text.split(' ')) {
+    const test = line ? line + ' ' + word : word;
+    if (ctx.measureText(test).width > maxW && line) { line = word; count++; }
+    else line = test;
+  }
+  return line ? count + 1 : count;
+}
+
+const README_PX = 26;
+const SANS = '-apple-system, BlinkMacSystemFont, sans-serif';
+
+function paginateStyledLines(styledLines, budget = 670, imageMap = null, canvasW = 617) {
+  const ctx = document.createElement('canvas').getContext('2d');
+  const IW = canvasW - README_PX * 2;
+  const measure = (font, text, w) => { ctx.font = font; return countWrapLines(ctx, text, w); };
   const pages = [[]]; let rem = budget;
 
   for (const item of styledLines) {
     let cost;
-    if (item.type === 'img' && imageMap) {
-      cost = 0;
-      const loaded = item.images.filter(i => imageMap.get(i.url));
-      const badges = loaded.filter(i => { const img = imageMap.get(i.url); return img && img.naturalHeight <= 40; });
-      const regular = loaded.filter(i => { const img = imageMap.get(i.url); return img && img.naturalHeight > 40; });
-      if (badges.length > 0) cost += 30;
-      cost += regular.length * 80;
-      if (cost === 0) cost = 10;
-    } else {
-      const base  = COST[item.type] || 21;
-      const cpl   = CHARS[item.type] || 60;
-      const wraps = item.text ? Math.max(1, Math.ceil(item.text.length / cpl)) : 1;
-      cost  = base * wraps;
+    switch (item.type) {
+      case 'empty': cost = 13; break;
+      case 'hr': cost = 22; break;
+      case 'code': cost = 26; break;
+      case 'code-end': cost = 8; break;
+      case 'h1': cost = measure(`bold 38px ${SANS}`, stripInline(item.text), IW) * 44 + 30; break;
+      case 'h2': cost = measure(`bold 31px ${SANS}`, stripInline(item.text), IW) * 38 + 16; break;
+      case 'h3': cost = measure(`bold 25px ${SANS}`, stripInline(item.text), IW) * 32 + 9; break;
+      case 'li': cost = measure(`22px ${SANS}`, '• ' + stripInline(item.text), IW - 10) * 30 + 3; break;
+      case 'img': {
+        cost = 0;
+        if (imageMap) {
+          const loaded = item.images.filter(i => imageMap.get(i.url));
+          if (loaded.some(i => imageMap.get(i.url).naturalHeight <= 40)) cost += 40;
+          cost += loaded.filter(i => imageMap.get(i.url).naturalHeight > 40).length * 126;
+        }
+        break;
+      }
+      default: {
+        const cleaned = stripInline(item.text).trim();
+        cost = cleaned ? measure(`22px ${SANS}`, cleaned, IW) * 30 + 3 : 0;
+      }
     }
     if (rem - cost < 0 && pages[pages.length - 1].length > 0) { pages.push([]); rem = budget; }
     pages[pages.length - 1].push(item);
@@ -708,43 +749,43 @@ function paginateStyledLines(styledLines, budget = 670, imageMap = null) {
 
 function drawReadmePage(canvas, lines, pageNum, totalPages, imageMap) {
   const ctx = canvas.getContext('2d');
-  const W = canvas.width, H = canvas.height, PX = 22, IW = W - PX * 2;
+  const W = canvas.width, H = canvas.height, PX = README_PX, IW = W - PX * 2;
 
   ctx.clearRect(0, 0, W, H);
   ctx.fillStyle = '#0d1117'; ctx.fillRect(0, 0, W, H);
   ctx.strokeStyle = '#21262d'; ctx.lineWidth = 2;
   ctx.strokeRect(1, 1, W - 2, H - 2);
 
-  let y = 26;
+  let y = 34;
   for (const item of lines) {
-    if (y > H - 20) break;
+    if (y > H - 26) break;
     switch (item.type) {
-      case 'empty': y += 9; break;
+      case 'empty': y += 13; break;
       case 'hr':
-        y += 6; ctx.fillStyle = '#30363d'; ctx.fillRect(PX, y, IW, 1); y += 8; break;
+        y += 8; ctx.fillStyle = '#30363d'; ctx.fillRect(PX, y, IW, 2); y += 12; break;
       case 'h1': {
-        y += 10; ctx.font = 'bold 20px -apple-system, BlinkMacSystemFont, sans-serif';
+        y += 14; ctx.font = 'bold 38px -apple-system, BlinkMacSystemFont, sans-serif';
         ctx.fillStyle = '#e6edf3';
-        const n = wrapCanvasText(ctx, stripInline(item.text), PX, y, IW, 26);
-        y += n * 26 + 4; ctx.fillStyle = '#30363d'; ctx.fillRect(PX, y, IW, 1); y += 7; break;
+        const n = wrapCanvasText(ctx, stripInline(item.text), PX, y, IW, 44);
+        y += n * 44 + 6; ctx.fillStyle = '#30363d'; ctx.fillRect(PX, y, IW, 2); y += 10; break;
       }
       case 'h2': {
-        y += 7; ctx.font = 'bold 17px -apple-system, BlinkMacSystemFont, sans-serif';
+        y += 10; ctx.font = 'bold 31px -apple-system, BlinkMacSystemFont, sans-serif';
         ctx.fillStyle = '#58a6ff';
-        y += wrapCanvasText(ctx, stripInline(item.text), PX, y, IW, 23) * 23 + 4; break;
+        y += wrapCanvasText(ctx, stripInline(item.text), PX, y, IW, 38) * 38 + 6; break;
       }
       case 'h3': {
-        y += 4; ctx.font = 'bold 14px -apple-system, BlinkMacSystemFont, sans-serif';
+        y += 6; ctx.font = 'bold 25px -apple-system, BlinkMacSystemFont, sans-serif';
         ctx.fillStyle = '#a5d6ff';
-        y += wrapCanvasText(ctx, stripInline(item.text), PX, y, IW, 20) * 20 + 2; break;
+        y += wrapCanvasText(ctx, stripInline(item.text), PX, y, IW, 32) * 32 + 3; break;
       }
       case 'li': {
-        ctx.font = '12px -apple-system, BlinkMacSystemFont, sans-serif'; ctx.fillStyle = '#c9d1d9';
-        y += wrapCanvasText(ctx, '• ' + stripInline(item.text), PX + 8, y, IW - 8, 19) * 19 + 2; break;
+        ctx.font = '22px -apple-system, BlinkMacSystemFont, sans-serif'; ctx.fillStyle = '#c9d1d9';
+        y += wrapCanvasText(ctx, '• ' + stripInline(item.text), PX + 10, y, IW - 10, 30) * 30 + 3; break;
       }
       case 'code': {
-        ctx.font = '11px monospace'; ctx.fillStyle = '#8b949e';
-        ctx.fillText(item.text.slice(0, 80), PX + 6, y); y += 16; break;
+        ctx.font = '19px monospace'; ctx.fillStyle = '#8b949e';
+        ctx.fillText(item.text.slice(0, Math.floor((IW - 8) / 11.5)), PX + 8, y); y += 26; break;
       }
       case 'code-end': y += 4; break;
       case 'img': {
@@ -759,7 +800,7 @@ function drawReadmePage(canvas, lines, pageNum, totalPages, imageMap) {
           let bx = PX;
           for (const badge of badges) {
             const img = badge.loaded;
-            const scale = Math.min(1, 22 / img.naturalHeight, (IW - (bx - PX)) / img.naturalWidth);
+            const scale = Math.min(1, 32 / img.naturalHeight, (IW - (bx - PX)) / img.naturalWidth);
             if (scale <= 0) break;
             const dw = img.naturalWidth * scale;
             const dh = img.naturalHeight * scale;
@@ -767,12 +808,12 @@ function drawReadmePage(canvas, lines, pageNum, totalPages, imageMap) {
             ctx.drawImage(img, bx, y, dw, dh);
             bx += dw + 6;
           }
-          y += 26;
+          y += 36;
         }
         // Draw regular images scaled to fit
         for (const imgInfo of regular) {
           const img = imgInfo.loaded;
-          const maxH = 80;
+          const maxH = 120;
           const scale = Math.min(IW / img.naturalWidth, maxH / img.naturalHeight, 1);
           const dw = img.naturalWidth * scale;
           const dh = img.naturalHeight * scale;
@@ -785,14 +826,14 @@ function drawReadmePage(canvas, lines, pageNum, totalPages, imageMap) {
       default: {
         const cleaned = stripInline(item.text).trim();
         if (!cleaned) break;
-        ctx.font = '12px -apple-system, BlinkMacSystemFont, sans-serif'; ctx.fillStyle = '#c9d1d9';
-        y += wrapCanvasText(ctx, cleaned, PX, y, IW, 19) * 19 + 2; break;
+        ctx.font = '22px -apple-system, BlinkMacSystemFont, sans-serif'; ctx.fillStyle = '#c9d1d9';
+        y += wrapCanvasText(ctx, cleaned, PX, y, IW, 30) * 30 + 3; break;
       }
     }
   }
   if (totalPages > 1) {
-    ctx.font = '11px monospace'; ctx.fillStyle = '#484f58'; ctx.textAlign = 'right';
-    ctx.fillText(`${pageNum + 1} / ${totalPages}`, W - PX, H - 8); ctx.textAlign = 'left';
+    ctx.font = '20px monospace'; ctx.fillStyle = '#484f58'; ctx.textAlign = 'right';
+    ctx.fillText(`${pageNum + 1} / ${totalPages}`, W - PX, H - 10); ctx.textAlign = 'left';
   }
 }
 
@@ -804,7 +845,7 @@ function createCommitPanel(roomGroup, rw, rh, rd, side, langColor) {
   const panelH = Math.min(rh * 0.6, 3.2);
 
   const canvas = document.createElement('canvas');
-  canvas.width  = COMMIT_W;
+  canvas.width  = Math.round(COMMIT_H * panelW / panelH);
   canvas.height = COMMIT_H;
   drawPlaceholderCanvas(canvas, '');
 
@@ -829,22 +870,22 @@ export function renderCommitTimeline(commits, room) {
   const canvas = room.commitCanvas;
   const ctx = canvas.getContext('2d');
   const W = canvas.width, H = canvas.height;
-  const PX = 14;
+  const PX = 22;
 
   ctx.fillStyle = '#0d1117'; ctx.fillRect(0, 0, W, H);
   ctx.strokeStyle = '#21262d'; ctx.lineWidth = 2;
   ctx.strokeRect(1, 1, W - 2, H - 2);
 
-  ctx.font = 'bold 15px monospace'; ctx.fillStyle = room.langColor;
-  ctx.fillText('Recent Commits', PX, 26);
-  ctx.fillStyle = '#21262d'; ctx.fillRect(PX, 34, W - PX * 2, 1);
+  ctx.font = 'bold 30px monospace'; ctx.fillStyle = room.langColor;
+  ctx.fillText('Recent Commits', PX, 36);
+  ctx.fillStyle = '#21262d'; ctx.fillRect(PX, 48, W - PX * 2, 1);
 
-  let y = 52;
+  let y = 88;
   for (const commit of commits) {
-    if (y > H - 30) break;
+    if (y > H - 40) break;
 
     // SHA badge
-    ctx.font = '11px monospace'; ctx.fillStyle = '#58a6ff';
+    ctx.font = '20px monospace'; ctx.fillStyle = '#58a6ff';
     ctx.fillText(commit.sha, PX, y);
 
     // Date
@@ -855,29 +896,29 @@ export function renderCommitTimeline(commits, room) {
       ctx.fillText(dateStr, W - PX, y);
       ctx.textAlign = 'left';
     }
-    y += 16;
+    y += 30;
 
     // Message (wrapped)
-    ctx.font = '12px -apple-system, BlinkMacSystemFont, sans-serif'; ctx.fillStyle = '#c9d1d9';
+    ctx.font = '24px -apple-system, BlinkMacSystemFont, sans-serif'; ctx.fillStyle = '#c9d1d9';
     const msg = commit.message || 'No message';
     const lines = wrapTextLines(ctx, msg, W - PX * 2);
     for (const line of lines) {
-      if (y > H - 16) break;
+      if (y > H - 20) break;
       ctx.fillText(line, PX, y);
-      y += 16;
+      y += 30;
     }
 
     // Author
     if (commit.author) {
-      ctx.font = '10px monospace'; ctx.fillStyle = '#8b949e';
+      ctx.font = '18px monospace'; ctx.fillStyle = '#8b949e';
       ctx.fillText(`by ${commit.author}`, PX, y);
-      y += 14;
+      y += 26;
     }
 
     // Separator
-    y += 6;
-    ctx.fillStyle = '#21262d'; ctx.fillRect(PX, y, W - PX * 2, 1);
-    y += 10;
+    y += 8;
+    ctx.fillStyle = '#21262d'; ctx.fillRect(PX, y, W - PX * 2, 2);
+    y += 18;
   }
 
   room.commitTexture.needsUpdate = true;
@@ -909,7 +950,7 @@ function drawPlaceholderCanvas(canvas, msg) {
   if (msg) {
     ctx.strokeStyle = '#21262d'; ctx.lineWidth = 2;
     ctx.strokeRect(1, 1, canvas.width - 2, canvas.height - 2);
-    ctx.font = '16px monospace'; ctx.fillStyle = '#484f58'; ctx.textAlign = 'center';
+    ctx.font = '28px monospace'; ctx.fillStyle = '#484f58'; ctx.textAlign = 'center';
     ctx.fillText(msg, canvas.width / 2, canvas.height / 2); ctx.textAlign = 'left';
   }
 }
@@ -947,17 +988,17 @@ function makeInfoCanvas(repo, lang, langColor) {
 
   ctx.fillStyle = '#161b22'; ctx.fillRect(0, 0, w, h);
   ctx.fillStyle = langColor; ctx.fillRect(0, 0, 6, h);
-  ctx.font = 'bold 34px monospace'; ctx.fillStyle = '#e6edf3'; ctx.textAlign = 'left';
-  ctx.fillText((repo.name.length > 20 ? repo.name.slice(0, 20) + '…' : repo.name), 20, 52);
-  ctx.font = '21px monospace'; ctx.fillStyle = langColor;
-  ctx.fillText(lang || 'Unknown', 20, 88);
-  ctx.font = '18px monospace'; ctx.fillStyle = '#8b949e';
-  ctx.fillText(`⭐ ${repo.stargazers_count || 0}   🍴 ${repo.forks_count || 0}`, 20, 122);
-  ctx.font = '17px -apple-system, BlinkMacSystemFont, sans-serif'; ctx.fillStyle = '#c9d1d9';
-  wrapText(ctx, repo.description || 'No description', 20, 165, w - 40, 24);
+  ctx.font = 'bold 44px monospace'; ctx.fillStyle = '#e6edf3'; ctx.textAlign = 'left';
+  ctx.fillText((repo.name.length > 15 ? repo.name.slice(0, 14) + '…' : repo.name), 24, 64);
+  ctx.font = 'bold 32px monospace'; ctx.fillStyle = langColor;
+  ctx.fillText(lang || 'Unknown', 24, 112);
+  ctx.font = '28px monospace'; ctx.fillStyle = '#8b949e';
+  ctx.fillText(`⭐ ${repo.stargazers_count || 0}   🍴 ${repo.forks_count || 0}`, 24, 158);
+  ctx.font = '28px -apple-system, BlinkMacSystemFont, sans-serif'; ctx.fillStyle = '#c9d1d9';
+  wrapText(ctx, repo.description || 'No description', 24, 220, w - 48, 38);
   const updated = repo.updated_at ? new Date(repo.updated_at).toLocaleDateString() : '';
-  ctx.font = '14px monospace'; ctx.fillStyle = '#6e7681';
-  ctx.fillText(`Updated: ${updated}`, 20, h - 20);
+  ctx.font = '22px monospace'; ctx.fillStyle = '#6e7681';
+  ctx.fillText(`Updated: ${updated}`, 24, h - 22);
   return canvas;
 }
 

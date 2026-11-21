@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { FontLoader } from 'three/examples/jsm/loaders/FontLoader.js';
 import { TextGeometry } from 'three/examples/jsm/geometries/TextGeometry.js';
 import fontJSON from './assets/helvetiker_bold.typeface.json';
+import { createBatch, buildLobbyDecor, addFrame, windowedWall, windowSpec, LOBBY_WINDOW_XS } from './decor.js';
 import { LEVEL_COLORS, makeWallMaterial, makeMarbleFloorMaterial, makeMarbleCeilingMaterial } from './materials.js';
 
 const WEEKS = 52;
@@ -97,13 +98,9 @@ export function buildLobby(contributions, config, scene) {
   const lobbyWallMat = makeWallMaterial('#e8e2d8');
 
   // Back wall
-  const backWall = new THREE.Mesh(
-    new THREE.BoxGeometry(floorW, wallH, 0.2),
-    lobbyWallMat
-  );
-  backWall.position.set(0, wallH / 2, floorBack + 0.1);
-  backWall.userData.isWall = true;
-  group.add(backWall);
+  windowedWall(group, lobbyWallMat, {
+    width: floorW, wallH, z: floorBack + 0.1, xs: LOBBY_WINDOW_XS, ...windowSpec(wallH),
+  });
 
   // Side walls with windows to see the starfield
   const windowCount = 3;
@@ -111,6 +108,8 @@ export function buildLobby(contributions, config, scene) {
   const windowH = 2.0;   // height
   const windowBottom = 1.2; // bottom of window from floor
   const windowSpacing = floorD / (windowCount + 1);
+
+  const windowZs = Array.from({ length: windowCount }, (_, i) => floorFront + windowSpacing * (i + 1));
 
   [-1, 1].forEach(side => {
     const wx = side * (floorW / 2 + 0.1);
@@ -223,10 +222,10 @@ export function buildLobby(contributions, config, scene) {
   const colGeo = new THREE.CylinderGeometry(0.15, 0.18, colH, 8);
   const colMat = makeWallMaterial('#d5cfc5');
   const colPositions = [
-    [-floorW / 2 + 0.8, lobbyCenterZ - floorD / 2 + 0.8],
-    [ floorW / 2 - 0.8, lobbyCenterZ - floorD / 2 + 0.8],
-    [-floorW / 2 + 0.8, lobbyCenterZ + floorD / 2 - 0.8],
-    [ floorW / 2 - 0.8, lobbyCenterZ + floorD / 2 - 0.8],
+    [-floorW / 2 + 0.8, floorCenterZ - floorD / 2 + 0.8],
+    [ floorW / 2 - 0.8, floorCenterZ - floorD / 2 + 0.8],
+    [-floorW / 2 + 0.8, floorCenterZ + floorD / 2 - 0.8],
+    [ floorW / 2 - 0.8, floorCenterZ + floorD / 2 - 0.8],
   ];
   colPositions.forEach(([x, z]) => {
     const col = new THREE.Mesh(colGeo, colMat);
@@ -240,9 +239,10 @@ export function buildLobby(contributions, config, scene) {
   const signTex     = new THREE.CanvasTexture(signCanvas);
   const signMat     = new THREE.MeshBasicMaterial({ map: signTex, side: THREE.FrontSide });
   const sign        = new THREE.Mesh(new THREE.PlaneGeometry(3, 0.8), signMat);
-  sign.position.set(0, wallH - 1, lobbyCenterZ + floorD / 2 - 0.3);
+  sign.position.set(0, wallH - 1, floorBack - 0.05);
   sign.rotation.y = Math.PI;
   group.add(sign);
+  addFrame(sign);
 
   // ---- 3D username text (floating above contribution graph) ----
   const username = config.username || 'github-user';
@@ -297,6 +297,13 @@ export function buildLobby(contributions, config, scene) {
     light.position.set(x, y, z);
     group.add(light);
   });
+
+  const decor = createBatch();
+  buildLobbyDecor(group, decor, {
+    floorW, floorBack, wallH, hallWidth, windowZs, windowW, windowH, windowBottom,
+    gridW, gridD, gridZ: lobbyCenterZ,
+  });
+  decor.build(group);
 
   scene.add(group);
   return group;
