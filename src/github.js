@@ -1,3 +1,6 @@
+import excludes from '../repo-excludes.json';
+import { filterRepos } from './excludes.js';
+
 const CONTRIB_API = 'https://github-contributions-api.jogruber.de/v4';
 const GH_API = 'https://api.github.com';
 const GH_TOKEN = import.meta.env.VITE_GITHUB_TOKEN || '';
@@ -34,8 +37,7 @@ export async function fetchAllData(username, onProgress = () => {}) {
     );
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const all = await res.json();
-    repos = all
-      .filter(r => !r.fork)
+    repos = filterRepos(all, excludes)
       .sort((a, b) => (b.stargazers_count || 0) - (a.stargazers_count || 0))
       .slice(0, 30);
   } catch (err) {

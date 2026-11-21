@@ -10,6 +10,8 @@ import { readFileSync, writeFileSync, existsSync } from 'fs';
 import { resolve, dirname } from 'path';
 import { fileURLToPath } from 'url';
 
+import { filterRepos } from '../src/excludes.js';
+
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(__dirname, '..');
 
@@ -39,6 +41,7 @@ if (!usernameMatch) {
   process.exit(1);
 }
 const USERNAME = usernameMatch[1];
+const EXCLUDES = JSON.parse(readFileSync(resolve(ROOT, 'repo-excludes.json'), 'utf-8'));
 console.log(`Caching GitHub data for user: ${USERNAME}`);
 
 // ---------------------------------------------------------------------------
@@ -69,8 +72,7 @@ async function fetchAll() {
     const all = await ghFetch(
       `${GH_API}/users/${USERNAME}/repos?per_page=100&sort=updated&type=public`
     );
-    repos = all
-      .filter(r => !r.fork)
+    repos = filterRepos(all, EXCLUDES)
       .sort((a, b) => (b.stargazers_count || 0) - (a.stargazers_count || 0))
       .slice(0, 30);
     console.log(`  Found ${repos.length} repos`);
