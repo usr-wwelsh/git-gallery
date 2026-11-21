@@ -8,6 +8,7 @@ import { createStarfield } from './starfield.js';
 import { createAudioManager } from './audio.js';
 import { parseHash, setHash, teleportToRoom, teleportToLobby } from './router.js';
 import { isTouchDevice, createMobileControls } from './mobile.js';
+import { createLightPool } from './lightpool.js';
 import { perfEnabled, createPerf } from './perf.js';
 
 // ============================================================
@@ -97,12 +98,14 @@ let floatingText = null;
 let roomMeta     = [];
 let wallBoxes    = [];  // collision AABBs
 let clock       = new THREE.Clock();
+let lightPool   = null;
 let currentRoom = null; // room the player is currently inside
 
 const audio = createAudioManager();
 const isMobile = isTouchDevice();
 
 const PLAYER_RADIUS = 0.35;
+const LIGHT_POOL_SIZE = 12;
 
 /** Get the player's world position (works for both desktop and mobile controls). */
 function getPlayerPos() {
@@ -259,6 +262,12 @@ async function init() {
     }
   });
 
+  setLoading('Compiling shaders…', 99);
+  lightPool = createLightPool(scene, LIGHT_POOL_SIZE);
+  lightPool.update(getPlayerPos());
+  roomMeta.forEach(rm => { if (rm.roomGroup) rm.roomGroup.visible = true; });
+  await renderer.compileAsync(scene, camera);
+
   // Small delay so the 100% bar is visible
   await new Promise(r => setTimeout(r, 400));
 
@@ -301,6 +310,7 @@ function loop() {
 
   // Frustum culling — distance-based room visibility
   updateRoomVisibility(getPlayerPos(), roomMeta, 35);
+  lightPool.update(getPlayerPos());
 
   // Artifact animation (spin + bob)
   artifacts.forEach((art, i) => {
