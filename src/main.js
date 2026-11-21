@@ -8,6 +8,7 @@ import { createStarfield } from './starfield.js';
 import { createAudioManager } from './audio.js';
 import { parseHash, setHash, teleportToRoom, teleportToLobby } from './router.js';
 import { isTouchDevice, createMobileControls } from './mobile.js';
+import { perfEnabled, createPerf } from './perf.js';
 
 // ============================================================
 //  CONFIG — change `username` to explore any GitHub user
@@ -55,6 +56,8 @@ renderer.shadowMap.enabled = false;
 const scene = new THREE.Scene();
 scene.background = new THREE.Color('#020408');
 scene.fog = new THREE.Fog('#020408', 20, 45);
+
+const perf = perfEnabled ? createPerf(renderer, scene) : null;
 
 const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 100);
 camera.position.set(0, CONFIG.player.height, CONFIG.lobby.lobbyCenterZ + 2);
@@ -325,6 +328,7 @@ function loop() {
   const detectedRoom = getPlayerRoom(playerPos, roomMeta, CONFIG.museum);
   if (detectedRoom !== currentRoom) {
     currentRoom = detectedRoom;
+    if (perf) perf.mark('room', currentRoom ? currentRoom.repoName : 'hallway/lobby');
     if (currentRoom) {
       setHash('room', currentRoom.repoName);
       if (!currentRoom.readmeLoaded) {
@@ -339,7 +343,8 @@ function loop() {
   // Minimap
   updateMinimap(playerPos, roomMeta, CONFIG.museum);
 
-  renderer.render(scene, camera);
+  if (perf) perf.frame(() => renderer.render(scene, camera));
+  else renderer.render(scene, camera);
 }
 
 // ============================================================
