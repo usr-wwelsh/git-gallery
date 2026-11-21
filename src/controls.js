@@ -3,6 +3,7 @@ import { PointerLockControls } from 'three/examples/jsm/controls/PointerLockCont
 
 export function createControls(camera, domElement, config) {
   const controls = new PointerLockControls(camera, domElement);
+  controls.getObject = () => camera;
 
   const velocity = new THREE.Vector3();
   const direction = new THREE.Vector3();

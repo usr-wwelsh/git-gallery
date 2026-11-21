@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { FontLoader } from 'three/examples/jsm/loaders/FontLoader.js';
 import { TextGeometry } from 'three/examples/jsm/geometries/TextGeometry.js';
-import fontJSON from 'three/examples/fonts/helvetiker_bold.typeface.json';
+import fontJSON from './assets/helvetiker_bold.typeface.json';
 import { LEVEL_COLORS, makeWallMaterial, makeMarbleFloorMaterial, makeMarbleCeilingMaterial } from './materials.js';
 
 const WEEKS = 52;
