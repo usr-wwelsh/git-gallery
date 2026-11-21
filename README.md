@@ -44,6 +44,16 @@ Save the file and the dev server will hot-reload with your data. The gallery pul
 > VITE_GITHUB_TOKEN=ghp_xxxxxxxxxxxx
 > ```
 
+## Ignoring Repos
+
+List repo names to hide in `repo-excludes.json` (a JSON array, matched case-insensitively):
+
+```json
+["some-repo", "another-repo"]
+```
+
+Set it to `[]` to show everything. Forks are always hidden.
+
 ## Running Locally
 
 ```bash
