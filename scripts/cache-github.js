@@ -11,6 +11,7 @@ import { resolve, dirname } from 'path';
 import { fileURLToPath } from 'url';
 
 import { filterRepos } from '../src/excludes.js';
+import { fetchReadmes } from './readmes.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(__dirname, '..');
@@ -114,26 +115,9 @@ async function fetchAll() {
     console.warn('  Failed contributions:', err.message);
   }
 
-  // 4. READMEs (via raw.githubusercontent.com — no API rate limit)
+  // 4. READMEs
   console.log('  Fetching READMEs…');
-  const readmes = {};
-  const RAW = 'https://raw.githubusercontent.com';
-  const README_NAMES = ['README.md', 'readme.md', 'Readme.md', 'README.rst', 'README.txt', 'README'];
-  for (const repo of repos) {
-    const owner = repo.full_name.split('/')[0];
-    let found = false;
-    for (const name of README_NAMES) {
-      try {
-        const res = await fetch(`${RAW}/${owner}/${repo.name}/HEAD/${name}`);
-        if (res.ok) {
-          readmes[repo.name] = await res.text();
-          found = true;
-          break;
-        }
-      } catch { /* try next */ }
-    }
-    if (!found) readmes[repo.name] = null;
-  }
+  const readmes = await fetchReadmes(repos, GH_HEADERS);
   console.log(`  Fetched ${Object.values(readmes).filter(Boolean).length} READMEs`);
 
   // 5. File trees (Contents API)
