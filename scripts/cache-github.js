@@ -3,7 +3,7 @@
  * so the gallery can load without hitting the API at runtime.
  *
  * Usage:  node scripts/cache-github.js
- * Env:    VITE_GITHUB_TOKEN (optional, raises rate limit from 60 to 5000/hr)
+ * Env:    GITHUB_TOKEN (optional, raises rate limit from 60 to 5000/hr)
  */
 
 import { readFileSync, writeFileSync, existsSync } from 'fs';
@@ -16,7 +16,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(__dirname, '..');
 
 // ---------------------------------------------------------------------------
-//  Load env vars (VITE_GITHUB_TOKEN) from .env if present
+//  Load env vars (GITHUB_TOKEN) from .env if present
 // ---------------------------------------------------------------------------
 const envPath = resolve(ROOT, '.env');
 if (existsSync(envPath)) {
@@ -49,7 +49,7 @@ console.log(`Caching GitHub data for user: ${USERNAME}`);
 // ---------------------------------------------------------------------------
 const GH_API = 'https://api.github.com';
 const CONTRIB_API = 'https://github-contributions-api.jogruber.de/v4';
-const GH_TOKEN = process.env.VITE_GITHUB_TOKEN || '';
+const GH_TOKEN = process.env.GITHUB_TOKEN || '';
 const GH_HEADERS = {
   Accept: 'application/vnd.github.v3+json',
   ...(GH_TOKEN ? { Authorization: `token ${GH_TOKEN}` } : {}),

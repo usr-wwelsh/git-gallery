@@ -1,0 +1,53 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    concurrency:
+      group: release-${{ github.ref }}
+    env:
+      REPO: ghcr.io/usr-wwelsh/git-gallery
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - run: npm ci
+      - run: node --test
+      - env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          node scripts/cache-github.js
+          jq -e '.repos | length > 0' src/github-data.json
+      - run: docker build -t "$REPO:candidate" .
+      - uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610
+        with:
+          image: ${{ env.REPO }}:candidate
+      - uses: anchore/scan-action@e1165082ffb1fe366ebaf02d8526e7c4989ea9d2
+        with:
+          image: ${{ env.REPO }}:candidate
+          fail-build: true
+          output-format: table
+          only-fixed: true
+          severity-cutoff: critical
+      - if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          sha=$(git rev-parse --short=12 HEAD)
+          docker tag "$REPO:candidate" "$REPO:$sha"
+          docker tag "$REPO:candidate" "$REPO:stable"
+          docker push "$REPO:$sha"
+          docker push "$REPO:stable"

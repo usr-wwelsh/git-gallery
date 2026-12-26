@@ -3,10 +3,7 @@ import { filterRepos } from './excludes.js';
 
 const CONTRIB_API = 'https://github-contributions-api.jogruber.de/v4';
 const GH_API = 'https://api.github.com';
-const GH_TOKEN = import.meta.env.VITE_GITHUB_TOKEN || '';
-const GH_HEADERS = GH_TOKEN
-  ? { Accept: 'application/vnd.github.v3+json', Authorization: `token ${GH_TOKEN}` }
-  : { Accept: 'application/vnd.github.v3+json' };
+const GH_HEADERS = { Accept: 'application/vnd.github.v3+json' };
 
 // Build-time cached data — Vite bundles this into the JS if the file exists,
 // otherwise the glob returns an empty object and we fall through to live API.

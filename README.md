@@ -38,10 +38,10 @@ export const CONFIG = {
 
 Save the file and the dev server will hot-reload with your data. The gallery pulls public repositories, contribution history, language stats, and READMEs automatically.
 
-> **Note:** The GitHub API allows 60 unauthenticated requests per hour. Initial load uses ~22 calls, so you have plenty of headroom for normal use. To raise the limit to 5,000 req/hr, create a `.env` file with a [personal access token](https://github.com/settings/tokens) (no scopes needed):
+> **Note:** The GitHub API allows 60 unauthenticated requests per hour. Initial load uses ~22 calls, so you have plenty of headroom for normal use. To raise the build-time limit to 5,000 req/hr, create a `.env` file with a [personal access token](https://github.com/settings/tokens) (no scopes needed):
 >
 > ```
-> VITE_GITHUB_TOKEN=ghp_xxxxxxxxxxxx
+> GITHUB_TOKEN=ghp_xxxxxxxxxxxx
 > ```
 
 ## Ignoring Repos
@@ -75,6 +75,7 @@ The `prebuild` step (`node scripts/cache-github.js`) snapshots all GitHub data i
 ## Docker
 
 ```bash
+node scripts/cache-github.js
 docker build -t git-gallery .
 docker run -p 8080:8080 git-gallery
 ```
